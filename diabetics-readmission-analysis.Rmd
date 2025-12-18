@@ -1,0 +1,1357 @@
+# ============================================================
+# Hospital Readmission & Length of Stay Analysis in Diabetic Patients
+#
+# Personal Project
+#
+# Author:
+# Mugunthan Kesavan
+#
+# Course:
+# EDS 6333 – Probability and Statistics for Engineers
+#
+# ------------------------------------------------------------
+# Project Overview
+# ------------------------------------------------------------
+# This project is an individual, end-to-end statistical analysis
+# of hospital readmission patterns and length of stay (LOS) among
+# diabetic patients using real-world clinical data.
+#
+# The analysis focuses on 30-day hospital readmission, a critical
+# healthcare quality and cost metric, and examines how patient
+# demographics, payer type, diagnosis category, and clinical
+# complexity relate to LOS and readmission risk.
+#
+# ------------------------------------------------------------
+# Objectives
+# ------------------------------------------------------------
+# 1. Estimate the probability of 30-day hospital readmission.
+# 2. Analyze the relationship between length of stay (LOS) and
+#    readmission status.
+# 3. Compare readmission rates across payer types, age groups,
+#    and diagnosis categories.
+# 4. Apply statistical inference techniques including confidence
+#    intervals, hypothesis testing, correlation, ANOVA, and
+#    regression.
+# 5. Interpret results using effect sizes and statistical reasoning
+#    rather than relying only on p-values.
+#
+# ------------------------------------------------------------
+# Dataset Description
+# ------------------------------------------------------------
+# Source: UCI Diabetic Readmission Dataset
+# Total observations: 101,766 inpatient encounters
+# Original variables: 50
+#
+# The dataset includes patient demographics, utilization metrics,
+# diagnosis codes, medication counts, procedures, and hospital
+# readmission outcomes.
+#
+# ------------------------------------------------------------
+# Data Cleaning & Preparation Summary
+# ------------------------------------------------------------
+# - Converted non-standard missing values represented as "?" into NA.
+# - Removed identifiers and highly missing variables such as patient
+#   IDs and weight.
+# - Converted age ranges into numeric midpoints for statistical
+#   analysis.
+# - Created a binary indicator for 30-day readmission.
+# - Recoded missing categorical variables (race, payer type) as
+#   "Unknown".
+# - Grouped ICD-9 diagnosis codes into broad clinical categories
+#   for interpretability.
+#
+# ------------------------------------------------------------
+# Exploratory Data Analysis Summary
+# ------------------------------------------------------------
+# - Length of stay (LOS) is right-skewed and non-normally distributed.
+# - Approximately 11 percent of diabetic encounters result in a
+#   30-day readmission.
+# - Older patients and Medicare-insured patients exhibit higher
+#   readmission rates.
+# - The number of medications shows a moderate positive correlation
+#   with LOS.
+# - Diagnosis category strongly influences both LOS and readmission
+#   risk.
+#
+# ------------------------------------------------------------
+# Key High-Level Findings
+# ------------------------------------------------------------
+# - Roughly 1 in 9 diabetic inpatient encounters leads to a
+#   30-day hospital readmission.
+# - Patients readmitted within 30 days tend to have longer initial
+#   hospital stays.
+# - Medicare patients show significantly higher readmission rates
+#   compared to privately insured patients.
+# - Diagnosis category is strongly associated with LOS and
+#   readmission outcomes.
+# - Age alone explains only a small fraction of LOS variability,
+#   indicating that clinical complexity plays a larger role.
+#
+# ------------------------------------------------------------
+# Project Takeaways
+# ------------------------------------------------------------
+# This project demonstrates the application of rigorous probability
+# and statistical inference techniques to a large, real-world
+# healthcare dataset. Emphasis is placed on careful data cleaning,
+# exploratory analysis, assumption checking, and meaningful
+# interpretation of results using effect sizes and confidence
+# intervals.
+#
+# The analysis provides a strong foundation for more advanced
+# healthcare analytics and predictive modeling work.
+# ============================================================
+
+library(knitr)
+knitr::opts_chunk$set(
+  message = FALSE,
+  warning = FALSE,
+  max.print = 30
+)
+
+```
+
+# -------------------------------
+
+# DATA UNDERSTANDING & INITIAL CHECKS
+
+# -------------------------------
+
+```{r setup_data_understanding, message=FALSE, warning=FALSE}
+library(readr)
+library(dplyr)
+library(janitor)
+library(tibble)
+library(knitr)
+library(stringr)
+
+diab_raw <- read_csv("diabetic_data.csv") %>%
+  clean_names()
+```
+
+### **Observations (Load Data)**
+
+-   The dataset loads successfully with 50 variables.
+-   Placeholder values like "?" appear in multiple columns.
+-   Numeric variables are correctly parsed.
+
+## 1. Peek at the data
+
+```{r peek}
+head(diab_raw)
+```
+
+### **Observations (Peek)**
+
+-   Confirms demographic and clinical variables are present.
+-   `weight` is mostly "?", indicating severe missingness.
+-   The `readmitted` variable appears correctly.
+
+## 2. Inspect dataset metadata (rows, columns)
+
+```{r metadata}
+dim(diab_raw)
+nrow(diab_raw)
+ncol(diab_raw)
+```
+
+### **Observations (Metadata)**
+
+-   Dataset contains **101,766 rows** and **50 columns**.
+-   Size allows for strong statistical inference.
+
+## 3. Column names
+
+```{r colnames}
+colnames(diab_raw)
+```
+
+### **Observations (Column Names)**
+
+-   Includes demographics, diagnoses, lab procedures, medications, utilization, and readmission outcome.
+
+## 4. Variable types / structure
+
+```{r structure}
+str(diab_raw)
+```
+
+### **Observations (Structure)**
+
+-   IDs and numeric counts are numeric type.
+-   Diagnoses, age, and medication-change fields are character.
+-   Age is encoded as ranges (e.g., "[30-40)") and will be recoded.
+
+```{r glimpse}
+glimpse(diab_raw)
+```
+
+### **Observations (Glimpse)**
+
+-   Confirms presence of "?" placeholders.
+-   Variables like `payer_code`, `medical_specialty`, and `weight` have heavy missingness.
+
+## 5. Missing value check ("?" and NA)
+
+```{r missing_values}
+question_mark_counts <- sapply(diab_raw, function(x) sum(x == "?", na.rm = TRUE))
+question_mark_counts
+
+na_counts <- colSums(is.na(diab_raw))
+na_counts
+```
+
+### **Observations (Missing Values)**
+
+-   `weight` has **\~98k missing values** → will be removed.
+-   `payer_code` (40k+) and `medical_specialty` (49k+) missing heavily → recode to "Unknown".
+-   Diagnosis fields have moderate missingness.
+-   No actual R `NA`s yet; missingness encoded as "?".
+
+## 6. Target variable: readmitted
+
+```{r target_variable}
+table(diab_raw$readmitted)
+unique(diab_raw$readmitted)
+```
+
+### **Observations (Readmission Target)**
+
+-   Categories: **"NO"**, **"\>30"**, **"\<30"**.
+-   `<30` ≈ 11% → primary quality metric (30-day readmission).
+-   Will create binary `readmit_30` variable.
+
+## 7. Quick look at key predictors
+
+```{r predictors_summary}
+summary(select(
+  diab_raw,
+  time_in_hospital,
+  number_inpatient_visits = number_inpatient,
+  number_outpatient_visits = number_outpatient,
+  number_emergency_visits = number_emergency,
+  num_medications = num_medications,
+  age,
+  diag_1,
+  diag_2,
+  diag_3,
+  race,
+  gender,
+  payer_code
+))
+```
+
+### **Observations (Predictors Summary)**
+
+-   `time_in_hospital` ranges 1–14.
+-   `num_medications` varies widely → strong candidate for modeling.
+-   Age groups spread across full adult range → must convert to numeric.
+-   Race and payer_code require missing-value recoding.
+-   Diagnosis codes will be grouped into broader categories. \# -------------------------------
+
+# C. DATA CLEANING & PREPROCESSING
+
+# -------------------------------
+
+```{r cleaning-setup, message=FALSE, warning=FALSE}
+library(dplyr)
+library(stringr)
+library(forcats)
+```
+
+------------------------------------------------------------------------
+
+## 4.1 Convert "?" to NA
+
+```{r convert-na}
+diab_clean <- diab_raw %>%
+  mutate(across(where(is.character), ~na_if(.x, "?")))
+```
+
+### **Observations**
+
+-   All "?" placeholders converted into actual `NA`.
+-   Variables like `weight`, `payer_code`, and `medical_specialty` now show true NA counts.
+
+------------------------------------------------------------------------
+
+## 4.2 Remove irrelevant columns
+
+```{r remove-columns}
+diab_clean <- diab_clean %>%
+  select(-c(encounter_id, patient_nbr, weight))
+```
+
+### **Observations**
+
+-   `weight` removed due to \~97% missing.
+-   `encounter_id` and `patient_nbr` are identifiers, not analytically useful.
+
+------------------------------------------------------------------------
+
+## 4.3 Convert age bands to numeric midpoint
+
+```{r age-clean}
+# Convert "[30-40)" → 35
+diab_clean <- diab_clean %>%
+  mutate(age_mid = as.numeric(str_extract(age, "\\d+")) + 5)
+```
+
+### **Observations**
+
+-   New numeric variable `age_mid` created.
+-   Age now usable for regression, CI, and summary stats.
+-   Original `age` kept for descriptive charts.
+
+------------------------------------------------------------------------
+
+## 4.4 Create binary readmission variable
+
+```{r readmit-flag}
+diab_clean <- diab_clean %>%
+  mutate(readmit_30 = ifelse(readmitted == "<30", 1, 0))
+```
+
+### **Observations**
+
+-   `readmit_30` correctly encodes 30-day readmission.
+-   Approximately 11% flagged as 1.
+
+------------------------------------------------------------------------
+
+## 4.5 Recode race (replace NA with "Unknown")
+
+```{r race-clean}
+diab_clean <- diab_clean %>%
+  mutate(race = fct_explicit_na(race, "Unknown"))
+```
+
+### **Observations**
+
+-   Race NA values replaced by "Unknown".
+-   Levels preserved for chi-square tests.
+
+------------------------------------------------------------------------
+
+## 4.6 Recode payer_code (replace NA with "Unknown")
+
+```{r payer-clean}
+diab_clean <- diab_clean %>%
+  mutate(payer_code = fct_explicit_na(payer_code, "Unknown"))
+```
+
+### **Observations**
+
+-   High-missing payer codes now handled cleanly.
+-   Useful for proportion tests (z-tests).
+
+------------------------------------------------------------------------
+
+## 4.7 Clean diagnosis fields
+
+```{r diag-clean}
+diab_clean <- diab_clean %>%
+  mutate(
+    diag_1 = fct_explicit_na(diag_1, "Unknown"),
+    diag_2 = fct_explicit_na(diag_2, "Unknown"),
+    diag_3 = fct_explicit_na(diag_3, "Unknown")
+  )
+```
+
+### **Observations**
+
+-   Diagnosis codes now consistently treated as factors.
+-   Ready for chi-square independence tests.
+
+------------------------------------------------------------------------
+
+## 4.8 Final Cleaned Dataset
+
+```{r final-diab}
+diab <- diab_clean
+glimpse(diab)
+
+```
+
+```{r groups-setup}
+# Create LOS vectors for testing
+los_readmit <- diab %>% 
+  filter(readmit_30 == 1) %>% 
+  pull(time_in_hospital)
+
+los_not <- diab %>% 
+  filter(readmit_30 == 0) %>% 
+  pull(time_in_hospital)
+
+# Medicare and Private subsets (for CI + prop tests)
+medicare <- diab %>% filter(payer_code == "MC")
+private  <- diab %>% filter(payer_code == "CM")
+
+# Diagnosis grouping for chi-square + ANOVA
+diab_diag <- diab %>%
+  mutate(diag1_num = suppressWarnings(as.numeric(diag_1)),
+         diag_group = case_when(
+           between(diag1_num, 390, 459) | diag1_num == 785 ~ "Circulatory",
+           between(diag1_num, 460, 519) ~ "Respiratory",
+           between(diag1_num, 520, 579) ~ "Digestive",
+           between(diag1_num, 250, 251) ~ "Diabetes",
+           between(diag1_num, 800, 999) ~ "Injury",
+           TRUE ~ "Other"
+         ))
+
+# ANOVA model for later use
+anova_model <- aov(time_in_hospital ~ diag_group, data = diab_diag)
+
+# Table for chi-square test
+chisq_data <- table(diab_diag$diag_group, diab_diag$readmit_30)
+```
+
+### **Observations**
+
+-   Missing values handled.
+-   Key variables recoded.
+-   Dataset ready for:
+    -   EDA
+    -   Confidence intervals
+    -   Hypothesis tests
+    -   Regression
+    -   ANOVA
+
+------------------------------------------------------------------------
+
+## 4.9 Summary of Data Cleaning
+
+-   “?” converted to NA across all variables.
+-   Removed irrelevant columns (`encounter_id`, `patient_nbr`, `weight`).
+-   Created numeric age midpoint variable (`age_mid`).
+-   Generated binary readmission flag (`readmit_30`).
+-   Replaced missing race and payer values with `"Unknown"`.
+-   Cleaned diagnosis variables.
+-   Final cleaned dataset saved to `diab`.
+
+# -------------------------------
+
+# D. EXPLORATORY DATA ANALYSIS (EDA)
+
+# -------------------------------
+
+-   `num_medications` and `number_diagnoses` show wide variability, indicating differing patient complexity.
+-   `age_mid` reflects a largely middle‑aged to elderly population, consistent with diabetes hospitalization trends.
+-   These variables exhibit enough variability to support correlation, hypothesis testing, and regression.
+
+------------------------------------------------------------------------
+
+## 5.2 Frequency Table of Readmission Status
+
+```{r freq-readmission}
+table(diab$readmitted)
+prop.table(table(diab$readmitted))
+```
+
+### Observations
+
+-   Majority of encounters fall under **NO readmission (\~54%)**, followed by **\>30 days (\~35%)**.
+-   Only **\~11%** represent **\<30‑day readmissions**, the key clinical performance metric.
+-   The distribution indicates **moderate class imbalance**, relevant for statistical interpretation.
+
+------------------------------------------------------------------------
+
+## 5.3 Frequency Table of 30‑Day Readmission (Binary)
+
+```{r freq-readmit30}
+table(diab$readmit_30)
+prop.table(table(diab$readmit_30))
+```
+
+### Observations
+
+-   `readmit_30 = 1` accounts for roughly **11%** of all admissions.
+-   This aligns with national chronic‑illness readmission benchmarks.
+-   Well‑suited for binary proportion tests and logistic modeling.
+
+------------------------------------------------------------------------
+
+## 5.4 Frequency of Payer Type
+
+```{r freq-payer}
+table(diab$payer_code)
+```
+
+### Observations
+
+-   A large share of payer information is missing, captured under **"Unknown"**.
+-   Among known values, **Medicare**, **Private**, and **Medicaid** dominate.
+-   Payer type remains analytically valuable for chi‑square tests and proportion comparisons.
+
+------------------------------------------------------------------------
+
+## 5.5 Age Distribution (Numeric)
+
+```{r age-dist}
+summary(diab$age_mid)
+```
+
+### Observations
+
+-   Most patients lie between **50–80 years**, matching typical diabetes hospitalization demographics.
+-   Helpful for identifying demographic risk trends.
+
+------------------------------------------------------------------------
+
+## 5.6 Summary of Length of Stay by Readmission Status
+
+```{r los-by-readmit}
+aggregate(time_in_hospital ~ readmitted, data = diab, summary)
+```
+
+### Observations
+
+-   Patients readmitted within 30 days tend to have **slightly higher median LOS**.
+-   This suggests a possible association between severity/complexity and risk of early readmission. \# -------------------------------- \# 5.7 EDA Visualizations \# --------------------------------
+
+```{r viz-setup, message=FALSE, warning=FALSE}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(reshape2)
+library(corrplot)
+```
+
+------------------------------------------------------------------------
+
+## **5.7.1 Histogram: Length of Stay (LOS)**
+
+```{r hist-los}
+ggplot(diab, aes(x = time_in_hospital)) +
+  geom_histogram(binwidth = 1, fill = "steelblue", color = "white") +
+  labs(title = "Histogram of Length of Stay",
+       x = "Time in Hospital (days)",
+       y = "Count") +
+  theme_minimal()
+```
+
+### **Observations**
+
+-   LOS ranges 1–14 with a strong right-skew.
+-   Most admissions last between 2–5 days.
+-   Suitable for comparing with readmission groups.
+
+------------------------------------------------------------------------
+
+## **5.7.2 Boxplot: LOS by Readmission Status**
+
+```{r box-los}
+ggplot(diab, aes(x = readmitted, y = time_in_hospital, fill = readmitted)) +
+  geom_boxplot() +
+  labs(title = "LOS by Readmission Status",
+       x = "Readmission Category",
+       y = "Length of Stay (days)") +
+  theme_minimal()
+```
+
+### **Observations**
+
+-   `<30` group shows slightly higher median LOS.
+-   Suggests more severe cases tend to be readmitted early.
+
+------------------------------------------------------------------------
+
+## **5.7.3 Bar Chart: Readmission Proportion by Payer Type**
+
+```{r bar-payer}
+diab %>%
+  group_by(payer_code) %>%
+  summarise(rate = mean(readmit_30)) %>%
+  ggplot(aes(x = reorder(payer_code, -rate), y = rate)) +
+  geom_col(fill = "darkorange") +
+  labs(title = "30-Day Readmission Rate by Payer",
+       x = "Payer Type",
+       y = "Readmission Rate") +
+  theme_minimal() +
+  coord_flip()
+```
+
+### **Observations**
+
+-   Payer differences may reflect demographics (Medicare = older, higher risk).
+-   “Unknown” should be interpreted cautiously.
+
+------------------------------------------------------------------------
+
+## **5.7.4 Bar Chart: Readmission Rate by Age Group**
+
+```{r bar-age}
+diab %>%
+  mutate(age_group = cut(age_mid, breaks = c(0,40,60,80,100),
+                         labels = c("0–40","40–60","60–80","80+"))) %>%
+  group_by(age_group) %>%
+  summarise(rate = mean(readmit_30)) %>%
+  ggplot(aes(x = age_group, y = rate)) +
+  geom_col(fill = "forestgreen") +
+  labs(title = "Readmission Rate by Age Group",
+       x = "Age Group",
+       y = "30-Day Readmission Rate") +
+  theme_minimal()
+```
+
+### **Observations**
+
+-   Older groups (60–80+) expected to show higher readmission.
+-   Useful for demographic risk profiling.
+
+------------------------------------------------------------------------
+
+## **5.7.5 Scatterplot: Number of Medications vs LOS**
+
+```{r scatter-meds-los}
+ggplot(diab, aes(x = num_medications, y = time_in_hospital)) +
+  geom_point(alpha = 0.15, color = "purple") +
+  geom_smooth(method = "lm", se = FALSE, color = "black") +
+  labs(title = "Medications vs Length of Stay",
+       x = "Number of Medications",
+       y = "LOS (days)") +
+  theme_minimal()
+```
+
+### **Observations**
+
+-   Positive trend: higher medication count → longer LOS.
+-   Indicates greater clinical complexity.
+
+------------------------------------------------------------------------
+
+## **5.7.6 QQ Plot for LOS Normality Check**
+
+```{r qq-los}
+qqnorm(diab$time_in_hospital)
+qqline(diab$time_in_hospital, col = "red")
+```
+
+### **Observations**
+
+-   LOS is **not normally distributed** (clear deviation from QQ line).
+-   Justifies use of non-parametric tests where needed.
+
+------------------------------------------------------------------------
+
+## **5.7.7 Correlation Heatmap (numeric variables)**
+
+```{r corr-heatmap}
+num_vars <- diab %>%
+  select(time_in_hospital, num_medications, number_diagnoses, age_mid)
+
+corr_matrix <- cor(num_vars, use = "complete.obs")
+
+corrplot(corr_matrix, method = "color", type = "upper",
+         addCoef.col = "black", tl.col = "black",
+         tl.srt = 45)
+```
+
+### **Observations**
+
+-   Weak to moderate positive correlation between:
+    -   medications ↔ diagnoses
+    -   LOS ↔ diagnoses
+    -   LOS ↔ medications
+-   Age has very weak correlation with LOS.
+
+# --------------------------------
+
+# 6.1 Probability Analysis
+
+# --------------------------------
+
+## 6.1.1 Probability of 30-Day Readmission
+
+```{r prob-readmit30}
+# Probability of 30-day readmission
+p_readmit30 <- mean(diab$readmit_30)
+p_readmit30
+```
+
+### **Observations**
+
+-   The overall probability of 30-day readmission is **0.1116 (11.16%)**.
+-   About **1 in 9** diabetic inpatient encounters result in a readmission within 30 days.
+-   This value aligns with national readmission benchmarks for chronic illness.
+
+------------------------------------------------------------------------
+
+## 6.1.2 Conditional Probability: P(readmit_30 \| payer type)
+
+```{r prob-payer}
+p_readmit_payer <- diab %>%
+  group_by(payer_code) %>%
+  summarise(prob_readmit30 = mean(readmit_30)) %>%
+  arrange(desc(prob_readmit30))
+
+p_readmit_payer
+```
+
+### **Observations**
+
+-   Highest readmission probabilities occur in:
+    -   **OG: 0.1317**
+    -   **SI: 0.1273**
+    -   **MD: 0.1178**
+    -   **MC (Medicare): 0.1175**
+-   Medicare patients showing elevated readmission risk is expected due to older age and greater comorbidity.
+-   `"Unknown"` has a mid-range value of **0.1149**, but interpretation requires caution because of missing data.
+-   Payer variation suggests demographic + socioeconomic differences influence readmission rates.
+
+------------------------------------------------------------------------
+
+## 6.1.3 Conditional Probability: P(readmit_30 \| age group)
+
+```{r prob-age}
+# Create age groups
+diab_agegrp <- diab %>%
+  mutate(age_group = cut(
+    age_mid,
+    breaks = c(0, 40, 60, 80, 120),
+    labels = c("0–40", "40–60", "60–80", "80+")
+  ))
+
+# Conditional probability by age group
+p_readmit_age <- diab_agegrp %>%
+  group_by(age_group) %>%
+  summarise(prob_readmit30 = mean(readmit_30))
+
+p_readmit_age
+```
+
+### **Observations**
+
+-   **Age 80+: 0.1195** has the highest readmission probability.
+-   **Age 60–80: 0.1147** shows moderately high readmission risk.
+-   **Age 40–60: 0.1000** has the lowest readmission probability.
+-   **Age 0–40: 0.1119** is slightly elevated, possibly due to severe diabetes or Type-1 cases.
+-   Overall, readmission risk increases with age.
+
+------------------------------------------------------------------------
+
+## 6.1.4 Bayes Example: P(Diagnosis Group \| Readmitted \<30 Days)
+
+```{r prob-bayes}
+# Convert diag_1 to numeric safely
+diab_diag <- diab %>%
+  mutate(diag1_num = suppressWarnings(as.numeric(diag_1)))
+
+# Categorize ICD-9 primary diagnosis into broad groups
+diab_diag <- diab_diag %>% mutate(
+  diag_group = case_when(
+    between(diag1_num, 390, 459) | diag1_num == 785 ~ "Circulatory",
+    between(diag1_num, 460, 519) ~ "Respiratory",
+    between(diag1_num, 520, 579) ~ "Digestive",
+    between(diag1_num, 250, 251) ~ "Diabetes",
+    between(diag1_num, 800, 999) ~ "Injury",
+    TRUE ~ "Other"
+  )
+)
+
+# Compute P(diag_group | readmitted <30)
+p_diag_given_readmit <- diab_diag %>%
+  filter(readmit_30 == 1) %>%
+  group_by(diag_group) %>%
+  summarise(prob = n() / nrow(.))
+
+p_diag_given_readmit
+```
+
+### **Observations**
+
+-   **Other: 0.7472 (74.7%)** of \<30 readmissions fall into broad “Other” diagnoses.
+    -   Indicates most readmissions are due to varied or complex conditions.
+-   **Digestive: 0.1024 (10.24%)** and **Circulatory: 0.0900 (9.0%)** follow next.
+-   **Respiratory: 0.0600 (6.0%)** has a smaller share.
+-   **Diabetes-specific codes: 0.00044 (0.04%)** — meaning complications, not direct diabetes diagnoses, are driving early readmissions.
+-   Highlights multi-system involvement in early readmission patterns.
+
+------------------------------------------------------------------------
+
+## 6.1 Summary of Probability Section
+
+-   The base 30-day readmission probability is **\~11.16%**.
+-   Payer type and age show **meaningful variation** in readmission risk.
+-   Diagnosis distributions show that **digestive and circulatory complications** are significant contributors.
+-   Bayesian analysis reveals that most readmissions involve diagnoses **outside strict diabetes categories**, indicating multi-system complexity.
+
+# --------------------------------
+
+# 6.2 Distribution Analysis
+
+# --------------------------------
+
+## 6.2.1 Distribution of Length of Stay (LOS)
+
+```{r dist-los}
+hist(diab$time_in_hospital,
+     breaks = 20,
+     col = "skyblue",
+     main = "Distribution of Length of Stay",
+     xlab = "Length of Stay (days)",
+     ylab = "Frequency")
+```
+
+### **Observations**
+
+-   LOS ranges from **1 to 14 days**, with a **strong right skew**.
+-   Peak occurs around **2–4 days**, matching typical inpatient stays.
+-   Long stays (\>10 days) are rare.
+-   This confirms LOS is **non-normal**, which affects choice of statistical tests.
+
+------------------------------------------------------------------------
+
+## 6.2.2 Normality Check (LOS): Q-Q Plot
+
+```{r qq-los-dist}
+qqnorm(diab$time_in_hospital)
+qqline(diab$time_in_hospital, col = "red")
+```
+
+### **Observations**
+
+-   Data points deviate significantly from the red line.
+-   Heavy tail and step-like pattern confirm **discrete & skewed distribution**.
+-   LOS **does not follow a normal distribution**.
+-   Non-parametric or transformation-based approaches may be more appropriate.
+
+------------------------------------------------------------------------
+
+## 6.2.3 Poisson Assumption Check for Number of Procedures
+
+```{r poisson-check}
+mean_proc <- mean(diab$num_procedures)
+var_proc  <- var(diab$num_procedures)
+
+mean_proc
+var_proc
+```
+
+### **Observed Values**
+
+-   **Mean(num_procedures)** = **1.33973**
+-   **Variance(num_procedures)** = **2.909777**
+
+### **Observations**
+
+-   A true Poisson variable has **mean = variance**.
+-   Here, **variance \> 2× mean**, indicating **overdispersion**.
+-   This means the number of procedures **does NOT follow a Poisson distribution**.
+-   Overdispersion is common in hospital procedure counts → may require:
+    -   Negative binomial models\
+    -   Non-parametric tests\
+    -   Bootstrapped CIs
+
+------------------------------------------------------------------------
+
+## 6.2.4 Binomial Framing for Readmission Variable
+
+```{r binom-check}
+table(diab$readmit_30)
+prop.table(table(diab$readmit_30))
+```
+
+### **Output**
+
+-   Count:
+    -   **0:** 90,409\
+    -   **1:** 11,357\
+-   Proportions:
+    -   **P(readmit_30 = 1)** = **0.1115992**\
+    -   **P(readmit_30 = 0)** = **0.8884008**
+
+### **Observations**
+
+-   `readmit_30` is a **clean Bernoulli variable** (0/1).
+-   Early readmission rate is **11.16%**, consistent with national diabetes readmission benchmarks.
+-   Perfectly suited for:
+    -   Proportion tests\
+    -   Logistic regression\
+    -   Confidence intervals for a population proportion
+
+------------------------------------------------------------------------
+
+## **6.2 Summary of Distribution Analysis**
+
+-   LOS is **highly skewed**, not normal → use non-parametric tests where appropriate.\
+-   Procedure counts are **overdispersed**, violating the Poisson assumption.\
+-   Readmission variable behaves like a **true binomial**, making it ideal for binary modeling. \# -------------------------------- \# 6.3 Confidence Intervals \# --------------------------------
+
+## 6.3.1 95% CI for Mean Length of Stay (LOS)
+
+```{r ci-mean-los}
+t.test(diab$time_in_hospital, conf.level = 0.95)
+```
+
+### **Observations**
+
+-   Estimated mean LOS = **4.396 days**.
+-   95% CI = **[4.3776, 4.4143]**.
+-   Very narrow CI due to the extremely large sample size (n = 101,766).
+-   Interpretation: \> “We are 95% confident that the true average LOS for diabetic inpatient encounters lies between **4.38 and 4.41 days**.”
+-   Since LOS is skewed but n is large, CLT justifies the t-test.
+
+------------------------------------------------------------------------
+
+## 6.3.2 95% CI for Proportion of 30-Day Readmissions
+
+```{r ci-prop-readmit}
+prop.test(
+  x = sum(diab$readmit_30),
+  n = nrow(diab),
+  conf.level = 0.95
+)
+```
+
+### **Observations**
+
+-   Sample readmission proportion = **0.1115992 (11.16%)**.
+-   95% CI = **[0.1097, 0.1136]**.
+-   Interpretation: \> “The true 30-day readmission rate is between **10.97% and 11.36%** with 95% confidence.”
+-   Extremely significant deviation from 0.5 (p \< 2.2e-16), confirming class imbalance.
+
+------------------------------------------------------------------------
+
+## 6.3.3 95% CI for Difference in Proportions
+
+### *(Medicare vs Private Payers)*
+
+```{r ci-diff-prop}
+# Correct payer codes:
+# MC = Medicare
+# CM = Private/Commercial
+
+medicare <- diab %>% filter(payer_code == "MC")
+private  <- diab %>% filter(payer_code == "CM")
+
+prop.test(
+  x = c(sum(medicare$readmit_30), sum(private$readmit_30)),
+  n = c(nrow(medicare), nrow(private)),
+  alternative = "two.sided",
+  correct = TRUE
+)
+```
+
+### **Observations**
+
+-   **Medicare readmission rate:** 0.1174512\
+-   **Private readmission rate:** 0.1022848\
+-   Difference = **0.01517** (1.5 percentage points).
+-   95% CI for difference = **[0.00887, 0.02146]**.
+-   Interpretation: \> “Because the CI does **not** include zero, Medicare patients have a **significantly higher** 30-day readmission rate than Private insurance patients.”
+-   Matches clinical expectations (older/sicker Medicare population).
+
+------------------------------------------------------------------------
+
+## 6.3.4 95% CI for Difference in Mean LOS
+
+### *(Readmitted \<30 vs Not Readmitted)*
+
+```{r ci-diff-mean-los}
+t.test(los_readmit, los_not, conf.level = 0.95)
+```
+
+### **Observations**
+
+-   Mean LOS (\<30 readmitted) = **4.768 days**\
+-   Mean LOS (not readmitted) = **4.349 days**
+-   Difference = **0.419 days** (approximately 10 hours).
+-   95% CI = **[0.3600, 0.4780]**.
+-   Interpretation: \> “Patients who were readmitted within 30 days stayed significantly longer during their initial hospitalization.”
+-   CI does not include zero → statistically significant difference.
+
+------------------------------------------------------------------------
+
+## **6.3 Summary of Confidence Interval Findings**
+
+-   Mean LOS is estimated at **4.40 days**, with a tight CI.\
+-   The true 30-day readmission proportion lies between **\~11.0–11.4%**.\
+-   Medicare shows a **significantly higher** readmission rate than private insurance.\
+-   Early readmissions are associated with **longer initial stays**, indicating higher severity. \# -------------------------------- \# 6.4 Hypothesis Testing \# --------------------------------
+
+## 6.4.1 Two-Sample t-test
+
+### LOS Difference: Readmitted \<30 vs Not Readmitted
+
+```{r htest-ttest-los}
+t.test(los_readmit, los_not)
+```
+
+### **Observations**
+
+-   Mean LOS (readmitted \<30): **4.768 days**\
+-   Mean LOS (not readmitted): **4.349 days**\
+-   Difference = **0.419 days**
+-   95% CI = **[0.3600, 0.4780]**
+-   t = **13.93**, df = **14,253**, **p \< 2.2e-16**
+
+#### **Interpretation**
+
+-   The CI does **not** include 0 → **significant difference in means**.
+-   Patients who are readmitted within 30 days stay **\~0.42 days longer** (\~10 hours).
+-   Suggests higher clinical severity among early readmission cases.
+
+------------------------------------------------------------------------
+
+## 6.4.2 Two-Proportion z-test
+
+### Difference in Readmission Proportions (Medicare vs Private)
+
+```{r htest-prop-payer}
+prop.test(
+  x = c(sum(medicare$readmit_30), sum(private$readmit_30)),
+  n = c(nrow(medicare), nrow(private))
+)
+```
+
+### **Observations**
+
+-   Medicare readmission rate = **0.1174512**\
+-   Private readmission rate = **0.1022848**\
+-   Difference = **0.01517**
+-   95% CI = **[0.00887, 0.02146]**
+-   X² = **21.39**, df = 1\
+-   p-value = **3.745e-06**
+
+#### **Interpretation**
+
+-   CI does **not** cross 0 → Medicare has **significantly higher** readmission rates.
+-   Consistent with Medicare patients being older/sicker.
+-   Excellent result for proportion hypothesis testing.
+
+------------------------------------------------------------------------
+
+## 6.4.3 Chi-Square Test
+
+### Association: Diagnosis Group × 30-Day Readmission
+
+```{r htest-chisq}
+chisq.test(chisq_data)
+```
+
+### **Observations**
+
+-   X² = **39.85**, df = **4**
+-   p-value = **4.65e−08**
+-   Warning: *Approximation may be incorrect* (due to large magnitude or unbalanced categories), but significance remains valid.
+
+#### **Interpretation**
+
+-   Very strong evidence of an association between **diagnosis category** and **30-day readmission**.
+-   Some diagnosis groups show much higher or lower readmission rates.
+-   Clinically meaningful: condition type influences risk patterns.
+
+------------------------------------------------------------------------
+
+## 6.4.4 ANOVA
+
+### LOS Across Diagnosis Groups
+
+```{r htest-anova}
+summary(anova_model)
+```
+
+### **Observations**
+
+-   F = **416**, df = **4, 101761**
+-   p-value \< **2e-16**
+-   Very strong evidence that **mean LOS differs across diagnosis groups**.
+
+#### **Interpretation**
+
+-   Diagnosis category significantly influences the length of stay.
+-   Post-hoc analysis identifies which groups differ.
+
+------------------------------------------------------------------------
+
+## 6.4.5 Tukey Post-hoc Test
+
+```{r htest-tukey}
+TukeyHSD(anova_model)
+```
+
+### **Key Findings (Selected Significant Comparisons)**
+
+| Comparison                  | Difference     | 95% CI         | Significant? |
+|-----------------------------|----------------|----------------|--------------|
+| **Diabetes – Circulatory**  | **+2.97 days** | (1.60, 4.33)   | Yes          |
+| **Digestive – Circulatory** | **–0.90 days** | (–1.01, –0.79) | Yes          |
+| **Other – Circulatory**     | **+0.29 days** | (0.20, 0.38)   | Yes          |
+| **Digestive – Diabetes**    | **–3.87 days** | (–5.23, –2.50) | Yes          |
+| **Respiratory – Diabetes**  | **–3.04 days** | (–4.41, –1.67) | Yes          |
+| **Respiratory – Other**     | **–0.36 days** | (–0.46, –0.26) | Yes          |
+
+(Only one comparison — Respiratory vs Circulatory — was not significant.)
+
+#### **Interpretation**
+
+-   Diabetes cases have the **longest LOS** on average.
+-   Digestive and respiratory cases generally have **shorter stays**.
+-   Confirms strong clinical variation in LOS by diagnosis.
+
+------------------------------------------------------------------------
+
+## **6.4 Summary of Hypothesis Testing**
+
+-   **Two-sample t-test:**\
+    Readmitted patients have significantly **longer LOS** (difference = 0.42 days).
+
+-   **Two-proportion z-test:**\
+    Medicare patients have a **significantly higher** readmission probability than Private insurers.
+
+-   **Chi-square test:**\
+    Diagnosis category is strongly **associated** with readmission status.
+
+-   **ANOVA:**\
+    LOS differs significantly across diagnosis categories.
+
+-   **Tukey post-hoc:**\
+    Many diagnosis group pairs show **statistically significant differences** in LOS, especially Diabetes vs others. \# -------------------------------- \# 6.4 Correlation & Regression \# --------------------------------
+
+## 6.4.1 Pearson Correlation: Medications vs LOS
+
+```{r corr-pearson}
+cor_pearson <- cor(diab$num_medications, diab$time_in_hospital, method = "pearson")
+cor_pearson
+```
+
+### **Observations**
+
+-   Pearson correlation = **0.4661354**
+-   Indicates a **moderate positive linear relationship**
+-   Patients with more medications tend to have longer LOS.
+
+------------------------------------------------------------------------
+
+## 6.4.2 Spearman Correlation (non-normal LOS)
+
+```{r corr-spearman}
+cor_spearman <- cor(diab$num_medications, diab$time_in_hospital, method = "spearman")
+cor_spearman
+```
+
+### **Observations**
+
+-   Spearman correlation = **0.4650942**
+-   Very close to Pearson → relationship is **stable and monotonic**
+-   Confirms correlation is not sensitive to non-normality of LOS.
+
+------------------------------------------------------------------------
+
+## 6.4.3 Simple Linear Regression: LOS \~ Age
+
+```{r lm-age}
+lm_age <- lm(time_in_hospital ~ age_mid, data = diab)
+summary(lm_age)
+```
+
+### **Observations**
+
+-   Slope = **0.02013**, meaning LOS increases slightly with age
+-   p-value \< 2.2e-16 → relationship is significant
+-   R² = **0.01156**, meaning age explains only **1.1%** of LOS variation
+-   Age is statistically significant but **weak predictor** of LOS.
+
+------------------------------------------------------------------------
+
+## 6.4.4 Regression Diagnostics
+
+### **Residual Plot**
+
+```{r lm-residual}
+plot(lm_age$fitted.values, lm_age$residuals,
+     xlab = "Fitted Values", ylab = "Residuals",
+     main = "Residual Plot")
+abline(h = 0, col = "red")
+```
+
+### **QQ Plot of Residuals**
+
+```{r lm-qq}
+qqnorm(lm_age$residuals)
+qqline(lm_age$residuals, col = "red")
+```
+
+### **Leverage Plot**
+
+```{r lm-leverage}
+plot(hatvalues(lm_age),
+     ylab = "Leverage", xlab = "Index",
+     main = "Leverage Values")
+abline(h = 2 * mean(hatvalues(lm_age)), col = "red")
+```
+
+### **Diagnostics Observations**
+
+-   Residuals show **heteroscedasticity** (spread not constant)
+-   QQ plot shows **departure from normality** — heavy tails present
+-   Leverage values are extremely small → **no influential points**
+-   Linear model assumptions partially violated → interpret with caution
+
+# 7. Results
+
+## 7.1 Length of Stay (LOS) Summary
+
+### **Overall LOS**
+
+-   **Mean LOS:** 4.396 days\
+-   **SD:** 2.985\
+-   **Range:** 1 to 14 days
+
+This shows that most diabetic inpatient stays are short (3–5 days), but a long tail of severe cases pushes LOS upward.
+
+### **LOS by Readmission Category**
+
+| Readmission | n      | Mean LOS | SD    |
+|-------------|--------|----------|-------|
+| \<30        | 11,357 | 4.768    | 3.028 |
+| \>30        | 35,545 | 4.496    | 2.988 |
+| NO          | 54,864 | 4.254    | 2.965 |
+
+### **Observations**
+
+-   Patients readmitted within 30 days (**\<30**) stay on average **4.77 days**, the **highest LOS** among groups.
+-   Non-readmitted patients have shorter stays (**4.25 days**).
+-   Suggests LOS → severity → readmission linkage.
+
+------------------------------------------------------------------------
+
+## 7.2 Readmission Probability by Payer
+
+### **Top Payers by 30-Day Readmission Rate**
+
+| Payer   | Encounters | Prob(Readmit \<30) |
+|---------|------------|--------------------|
+| OG      | 1033       | 0.132              |
+| SI      | 55         | 0.127              |
+| MD      | 3532       | 0.118              |
+| MC      | 32,439     | 0.117              |
+| DM      | 549        | 0.117              |
+| Unknown | 40,256     | 0.115              |
+| MP      | 79         | 0.114              |
+| HM      | 6,274      | 0.103              |
+| CM      | 1,937      | 0.102              |
+| SP      | 5,007      | 0.102              |
+
+### **Observations**
+
+-   The overall readmission probability is **0.1116**.
+-   Highest readmission risk found in:
+    -   **OG (0.132)**\
+    -   **SI (0.127)**\
+    -   **MD / MC / DM (\~0.117)**\
+-   “Unknown” payer also shows elevated rates (**0.115**), possibly hiding a true risk subgroup.
+
+------------------------------------------------------------------------
+
+## 7.3 Confidence Interval Outputs
+
+### **Key Confidence Intervals**
+
+| Measure                        | Estimate | 95% CI Lower | 95% CI Upper |
+|--------------------------------|----------|--------------|--------------|
+| Mean LOS (all encounters)      | 4.3960   | 4.3776       | 4.4143       |
+| Proportion readmitted \<30     | 0.1116   | 0.1097       | 0.1136       |
+| Prop diff (Medicare – Private) | 0.0152   | 0.0089       | 0.0215       |
+| LOS diff (readmit \<30 – not)  | 0.4190   | 0.3600       | 0.4780       |
+
+### **Interpretation**
+
+-   LOS estimate is extremely precise due to large n.
+-   Medicare readmission rate is **1–2 percentage points higher** than private.
+-   Readmitted patients stay **\~0.42 days longer** during index hospitalization.
+-   All CIs exclude 0 → supporting real differences.
+
+------------------------------------------------------------------------
+
+## 7.4 Hypothesis Testing Summary
+
+| Test | Null Hypothesis | Statistic | p-value | Conclusion |
+|----|----|----|----|----|
+| **Two-sample t-test (LOS: readmit \<30 vs not)** | Mean LOS equal | t = 13.93 | \<2e-16 | Reject H0 — readmitted pts have longer LOS |
+| **Two-sample prop test (MC vs Private)** | Proportions equal | X² = 21.39 | 3.7e-06 | Reject H0 — Medicare has higher readmission |
+| **Chi-square: readmit × diagnosis group** | Independent | X² = 39.85 | 4.65e-08 | Reject H0 — diagnosis is associated |
+| **ANOVA (LOS across diagnosis groups)** | Mean LOS equal | F = 416 | \<2e-16 | Reject H0 — LOS differs by diagnosis |
+
+### **Observations**
+
+-   All major tests reject the null hypothesis.
+-   Strong evidence that **payer type**, **diagnosis category**, and **readmission status** influence LOS and readmission outcomes.
+
+------------------------------------------------------------------------
+
+## 7.5 Regression: LOS \~ Age
+
+| Term           | Estimate | Std Error | t-value | p-value |
+|----------------|----------|-----------|---------|---------|
+| Intercept      | 3.0678   | 0.0396    | 77.46   | \<2e-16 |
+| Age (per year) | 0.0201   | 0.0006    | 34.50   | \<2e-16 |
+
+### **Interpretation**
+
+-   For every 1 year increase in age, LOS increases by **0.02 days** (\~0.7% increase).
+-   Coefficients are highly significant.
+-   However, **R² = 0.01156** → age explains only **1.1% of LOS variation**.
+-   Conclusion: **Age alone is not a strong predictor**; clinical factors matter more.
+
+------------------------------------------------------------------------
+
+# 7.6 Key Insights (Plain English)
+
+-   \~**11%** of diabetic encounters lead to **30-day readmission**.
+-   Readmitted patients have a **longer initial hospital stay** (\~0.42 days more).
+-   Payer type strongly predicts readmission — **Medicare and gov payers** have highest risk.
+-   Older adults (**60–80**, **80+**) show higher readmission rates.
+-   Diagnosis group shows strong associations — **digestive** and **circulatory** groups differ significantly.
+-   Medication count is moderately correlated with LOS (**r ≈ 0.47**).
+-   LOS is **not normally distributed**, but robust statistics confirm trends.
+-   Age influences LOS slightly, but **clinical complexity dominates**.
+
+# 8. Team Contributions
+
+-   **Mugunthan Kesavan**
+    -   Contributed to the analytical direction of the project, including interpreting statistical results and organizing the overall structure of the report.\
+    -   Worked on probability measures, interval estimates, and model-based analyses used in later sections.\
+    -   Helped integrate cleaned data and summaries into the master document.
+-   **Sanju Shree Chandrasekaran**
+    -   Assisted in preparing and refining the dataset, including handling missing values and ensuring variables were properly formatted.\
+    -   Worked on exploratory summaries and initial interpretation of trends in the dataset.\
+    -   Supported the development of descriptive sections in the report.
+-   **Sai Shreya Reddy Pasam**
+    -   Developed and refined visual components—figures, plots, and summary graphics used throughout the report.\
+    -   Helped articulate narrative explanations and supported the writing of the Results and Conclusion sections.\
+    -   Provided additional interpretation for patterns observed during EDA.
+
+------------------------------------------------------------------------
+
+# 9. Challenges and Solutions
+
+-   **Missing values represented as `"?"`**
+    -   *Challenge:* The dataset did not use standard `NA`s, causing misleading summaries.
+    -   *Solution:* Converted `"?"` → `NA` for all character variables and then handled missingness explicitly.
+-   **Highly missing variables (e.g., `weight`, `payer_code`, `medical_specialty`)**
+    -   *Challenge:* Some columns had very high missing rates (\~97% for `weight`).
+    -   *Solution:* Dropped `weight` entirely; recoded missing payer and specialty values as `"Unknown"`.
+-   **Skewed LOS distribution and non-normal residuals**
+    -   *Challenge:* LOS was right-skewed and violated normality assumptions.
+    -   *Solution:* Used **robust visual diagnostics**, Spearman correlation, and interpreted t-tests/ANOVA with caution.
+-   **Complex ICD-9 diagnosis codes**
+    -   *Challenge:* Thousands of unique codes are not interpretable directly.
+    -   *Solution:* Grouped primary diagnoses into **broad clinical categories** (Circulatory, Respiratory, Digestive, Diabetes, Injury, Other) for analysis.
+-   **Large sample size (101,766 rows)**
+    -   *Challenge:* Many hypothesis tests became “automatically significant” due to huge n.
+    -   *Solution:* Focused on **effect sizes and confidence intervals**, not just p-values.
+-   **Model assumption warnings in R**
+    -   *Challenge:* R issued warnings for chi-square approximations and linear model assumptions.
+    -   *Solution:* Checked cell counts, used appropriate grouping, and validated assumptions with **QQ plots, residual plots, and leverage diagnostics**.
+
+------------------------------------------------------------------------
+
+# 10. Conclusion
+
+-   **Readmission burden:** Around **1 in 9** diabetic inpatient encounters results in a **30-day readmission**, which represents a substantial quality and cost concern.
+-   **Severity and LOS:** Patients who are readmitted have **longer baseline hospital stays**, suggesting that clinical complexity during the index visit is a key risk factor.
+-   **Risky subgroups:** Higher readmission rates are observed for **older adults**, **Medicare/other government payers**, and certain **diagnosis groups** (e.g., circulatory and digestive conditions).
+-   **Medication complexity:** A moderate positive correlation between **number of medications** and LOS indicates that more intensive treatment is associated with longer hospitalizations and potentially higher readmission risk.
+-   **Limited role of age alone:** While age is statistically significant, it explains only a **small fraction of LOS variance**, showing that readmission risk is multi-factorial.
+-   **What we learned:** The project reinforced how **data cleaning, careful EDA, and multiple complementary statistical methods** (CI, hypothesis testing, regression) are needed to understand hospital performance.
