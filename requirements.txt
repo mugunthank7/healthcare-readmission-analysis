@@ -1,0 +1,9 @@
+azure-identity>=1.19
+azure-storage-blob>=12.23
+cryptography>=43
+pandas>=2.2,<3
+pyarrow>=17
+python-dotenv>=1.0
+scikit-learn>=1.5
+snowflake-connector-python>=3.12
+snowflake-snowpark-python>=1.25

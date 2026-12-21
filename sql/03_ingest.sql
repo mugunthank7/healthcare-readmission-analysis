@@ -1,0 +1,128 @@
+CREATE STAGE IF NOT EXISTS BRONZE.ENCOUNTERS_STAGE
+    URL = 'azure://${AZURE_STORAGE_ACCOUNT}.blob.core.windows.net/${AZURE_CONTAINER}/raw/'
+    STORAGE_INTEGRATION = READMIT_STORAGE
+    FILE_FORMAT = (TYPE = PARQUET);
+
+-- Streams come before the pipe, so they see every row it loads.
+CREATE STREAM IF NOT EXISTS BRONZE.ENCOUNTERS_STREAM
+    ON TABLE BRONZE.ENCOUNTERS_RAW APPEND_ONLY = TRUE;
+CREATE STREAM IF NOT EXISTS SILVER.ENCOUNTERS_STREAM
+    ON TABLE SILVER.ENCOUNTERS;
+
+-- Never replaced: a new pipe forgets which files it has already loaded.
+CREATE PIPE IF NOT EXISTS BRONZE.ENCOUNTERS_PIPE
+    AUTO_INGEST = TRUE
+    INTEGRATION = 'READMIT_QUEUE'
+AS
+COPY INTO BRONZE.ENCOUNTERS_RAW (
+    encounter_id,
+    patient_nbr,
+    race,
+    gender,
+    age,
+    weight,
+    admission_type_id,
+    discharge_disposition_id,
+    admission_source_id,
+    time_in_hospital,
+    payer_code,
+    medical_specialty,
+    num_lab_procedures,
+    num_procedures,
+    num_medications,
+    number_outpatient,
+    number_emergency,
+    number_inpatient,
+    diag_1,
+    diag_2,
+    diag_3,
+    number_diagnoses,
+    max_glu_serum,
+    a1cresult,
+    metformin,
+    repaglinide,
+    nateglinide,
+    chlorpropamide,
+    glimepiride,
+    acetohexamide,
+    glipizide,
+    glyburide,
+    tolbutamide,
+    pioglitazone,
+    rosiglitazone,
+    acarbose,
+    miglitol,
+    troglitazone,
+    tolazamide,
+    examide,
+    citoglipton,
+    insulin,
+    glyburide_metformin,
+    glipizide_metformin,
+    glimepiride_pioglitazone,
+    metformin_rosiglitazone,
+    metformin_pioglitazone,
+    change,
+    diabetesmed,
+    readmitted,
+    source_file,
+    source_row,
+    loaded_at
+)
+FROM (
+    SELECT
+        $1:encounter_id::VARCHAR,
+        $1:patient_nbr::VARCHAR,
+        $1:race::VARCHAR,
+        $1:gender::VARCHAR,
+        $1:age::VARCHAR,
+        $1:weight::VARCHAR,
+        $1:admission_type_id::VARCHAR,
+        $1:discharge_disposition_id::VARCHAR,
+        $1:admission_source_id::VARCHAR,
+        $1:time_in_hospital::VARCHAR,
+        $1:payer_code::VARCHAR,
+        $1:medical_specialty::VARCHAR,
+        $1:num_lab_procedures::VARCHAR,
+        $1:num_procedures::VARCHAR,
+        $1:num_medications::VARCHAR,
+        $1:number_outpatient::VARCHAR,
+        $1:number_emergency::VARCHAR,
+        $1:number_inpatient::VARCHAR,
+        $1:diag_1::VARCHAR,
+        $1:diag_2::VARCHAR,
+        $1:diag_3::VARCHAR,
+        $1:number_diagnoses::VARCHAR,
+        $1:max_glu_serum::VARCHAR,
+        $1:a1cresult::VARCHAR,
+        $1:metformin::VARCHAR,
+        $1:repaglinide::VARCHAR,
+        $1:nateglinide::VARCHAR,
+        $1:chlorpropamide::VARCHAR,
+        $1:glimepiride::VARCHAR,
+        $1:acetohexamide::VARCHAR,
+        $1:glipizide::VARCHAR,
+        $1:glyburide::VARCHAR,
+        $1:tolbutamide::VARCHAR,
+        $1:pioglitazone::VARCHAR,
+        $1:rosiglitazone::VARCHAR,
+        $1:acarbose::VARCHAR,
+        $1:miglitol::VARCHAR,
+        $1:troglitazone::VARCHAR,
+        $1:tolazamide::VARCHAR,
+        $1:examide::VARCHAR,
+        $1:citoglipton::VARCHAR,
+        $1:insulin::VARCHAR,
+        $1:glyburide_metformin::VARCHAR,
+        $1:glipizide_metformin::VARCHAR,
+        $1:glimepiride_pioglitazone::VARCHAR,
+        $1:metformin_rosiglitazone::VARCHAR,
+        $1:metformin_pioglitazone::VARCHAR,
+        $1:change::VARCHAR,
+        $1:diabetesmed::VARCHAR,
+        $1:readmitted::VARCHAR,
+        METADATA$FILENAME,
+        METADATA$FILE_ROW_NUMBER,
+        METADATA$START_SCAN_TIME
+    FROM @BRONZE.ENCOUNTERS_STAGE
+);

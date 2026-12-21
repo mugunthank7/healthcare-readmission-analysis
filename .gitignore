@@ -1,0 +1,21 @@
+.DS_Store
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Generated Parquet batches
+/data/
+
+# Secrets and local settings
+.env
+*.p8
+*.pem
+*.pub
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars
